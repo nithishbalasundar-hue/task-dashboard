@@ -979,6 +979,19 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .subject-completion-toggle input { accent-color: #20b653; }
 :root[data-theme="dark"] .subject-completion-toggle { color: #a9e8b8; }
 
+.boot-overlay { position: fixed; z-index: 10000; inset: 0; display: grid; place-items: center; padding: 22px; background: radial-gradient(ellipse at center, rgba(10,32,17,.94), rgba(0,0,0,.98) 66%); animation: boot-fade-in .2s ease-out both; pointer-events: none; }
+.boot-card { width: min(440px,100%); display: flex; flex-direction: column; align-items: center; padding: 36px 24px 30px; border: 1px solid rgba(57,232,121,.38); border-radius: 20px; background: linear-gradient(145deg,rgba(8,19,11,.96),rgba(2,5,3,.98)); box-shadow: 0 0 75px rgba(34,197,94,.12), inset 0 0 30px rgba(34,197,94,.025); text-align: center; animation: boot-card-in .42s cubic-bezier(.2,.8,.2,1) both; }
+.boot-mark { width: 58px; height: 58px; display: grid; place-items: center; margin-bottom: 20px; border: 1px solid rgba(57,232,121,.68); border-radius: 17px; color: #9affb3; background: rgba(57,232,121,.09); box-shadow: 0 0 25px rgba(57,232,121,.16); font-size: 30px; animation: boot-mark-glow .8s ease-in-out infinite alternate; }
+.boot-kicker { color: #6de492; font-size: 9px; font-weight: 850; letter-spacing: 1.8px; }
+.boot-card h2 { margin: 11px 0 18px; color: #effff2; font: 800 clamp(19px,4vw,25px)/1.25 'Manrope',sans-serif; letter-spacing: -.5px; }
+.boot-progress { width: min(280px,80%); height: 3px; overflow: hidden; border-radius: 3px; background: rgba(146,191,155,.16); }
+.boot-progress span { display: block; width: 100%; height: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg,#14a64b,#8dffad); box-shadow: 0 0 12px rgba(57,232,121,.8); animation: boot-progress-fill .95s .12s cubic-bezier(.3,.8,.3,1) forwards; }
+.boot-card small { margin-top: 12px; color: #91a996; font-size: 10px; letter-spacing: .3px; }
+@keyframes boot-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes boot-card-in { from { opacity: 0; transform: translateY(9px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes boot-mark-glow { from { box-shadow: 0 0 12px rgba(57,232,121,.1); } to { box-shadow: 0 0 29px rgba(57,232,121,.27); } }
+@keyframes boot-progress-fill { to { transform: scaleX(1); } }
+
 @media (max-width: 700px) {
   .home-clock-banner { grid-template-columns: 1fr; gap: 13px; padding: 17px; }
   .home-clock-time { font-size: 46px; }
@@ -988,6 +1001,7 @@ button:disabled { opacity: .48; cursor: not-allowed; }
   .reminder-actions { align-items: flex-start; flex-direction: column; }
   .reminder-actions small { text-align: left; }
   .topic-material-grid { grid-template-columns: 1fr; }
+  .boot-card { padding: 30px 18px 25px; }
 }
 
 @media (max-width: 600px) {

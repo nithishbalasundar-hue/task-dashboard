@@ -354,6 +354,8 @@ function App() {
   const [timerDurationSeconds, setTimerDurationSeconds] = useState(initialTimer.durationSeconds);
   const [eyeBreakAt, setEyeBreakAt] = useState(initialTimer.eyeBreakAt);
   const [eyeReminderVisible, setEyeReminderVisible] = useState(false);
+  const [bootVisible, setBootVisible] = useState(false);
+  const [bootSequence, setBootSequence] = useState(0);
   const focusSubject = 'physics';
   const [vaultFiles, setVaultFiles] = useState([]);
   const [vaultError, setVaultError] = useState('');
@@ -365,6 +367,7 @@ function App() {
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [reminderDraft, setReminderDraft] = useState({ title: '', dueAt: localDateTime(new Date(Date.now() + 60 * 60 * 1000)) });
   const pdfReaderRef = useRef(null);
+  const bootTimerRef = useRef(null);
   const [activeCard, setActiveCard] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
   const searchInputRef = useRef(null);
@@ -376,6 +379,25 @@ function App() {
   const [testDraft, setTestDraft] = useState({ subject: 'physics', chapterId: '' });
   const importInput = useRef(null);
   const pdfInput = useRef(null);
+
+  const triggerBootAnimation = () => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    window.clearTimeout(bootTimerRef.current);
+    setBootSequence((sequence) => sequence + 1);
+    setBootVisible(true);
+    bootTimerRef.current = window.setTimeout(() => setBootVisible(false), 1700);
+  };
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') triggerBootAnimation();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearTimeout(bootTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!allowPersist) return;
@@ -529,7 +551,7 @@ function App() {
   const currentCard = recalledCards[activeCard];
   const mainSubjects = SUBJECTS.filter((subject) => !(data.exam !== 'boards' && subject.boardsOnly));
   const sessionSubjects = mainSubjects.filter((subject) => subject.id !== 'english' || data.exam === 'boards');
-  const displayName = 'Study workspace';
+  const displayName = 'K.B.Nithish';
 
   const updateData = (updater) => {
     setAllowPersist(true);
@@ -1053,6 +1075,7 @@ function App() {
   };
 
   const navTo = (destination) => {
+    if (destination === 'overview' && page !== 'overview') triggerBootAnimation();
     setPage(destination);
     if (destination !== 'syllabus') setSearch('');
   };
@@ -1110,7 +1133,7 @@ function App() {
         >
           {data.theme === 'dark' ? <SunIcon className="icon" /> : <MoonIcon className="icon" />}
         </button>
-        <button type="button" className="avatar" aria-label="Open settings" onClick={() => navTo('settings')}>S</button>
+        <button type="button" className="avatar" aria-label={`Open ${displayName}'s settings`} onClick={() => navTo('settings')}>K</button>
       </div>
     </header>
   );
@@ -1154,7 +1177,7 @@ function App() {
         <span className="settings-symbol">⚙</span><span>Settings & backup</span>
       </button>
       <div className="sidebar-user">
-        <div className="avatar large">S</div>
+        <div className="avatar large">K</div>
         <div><strong>{displayName}</strong><small>Local account</small></div>
         <button type="button" className="user-menu" aria-label="Open settings" onClick={() => navTo('settings')}>···</button>
       </div>
@@ -1185,7 +1208,7 @@ function App() {
         <div className="welcome-row">
           <div>
             <div className="welcome-date"><CalendarDaysIcon className="icon tiny" /> {todayLabel.format(new Date())}</div>
-            <h1>Good to see you<span className="welcome-dot">.</span></h1>
+            <h1>Good to see you, {displayName}<span className="welcome-dot">.</span></h1>
             <p>Your next step is all that matters. Here’s where you’re at.</p>
           </div>
           <button type="button" className="button primary" onClick={() => startSessionModal()}>
@@ -1665,6 +1688,15 @@ function App() {
         </main>
         <footer className="app-footer"><span>StudyOS <span>·</span> Keep showing up.</span><button type="button" onClick={() => navTo('settings')}>Local data & privacy</button></footer>
       </div>
+      {bootVisible && <div className="boot-overlay" key={bootSequence} role="status" aria-live="polite">
+        <div className="boot-card">
+          <div className="boot-mark">∑</div>
+          <span className="boot-kicker">STUDYOS · SYSTEM READY</span>
+          <h2>Welcome back, {displayName}</h2>
+          <div className="boot-progress"><span /></div>
+          <small>Waking up your study space…</small>
+        </div>
+      </div>}
       {sessionModal && <Modal title="Log a study session" description="Capture focused time in your study history." onClose={() => setSessionModal(false)}><form className="modal-form" onSubmit={logSession}>
         <label className="field-label">Subject<select name="subject" value={sessionDraft.subject} onChange={(event) => setSessionDraft((draft) => ({ ...draft, subject: event.target.value, chapterId: '' }))}>{sessionSubjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.label}</option>)}</select></label>
         <label className="field-label">Chapter <select name="chapterId" value={sessionDraft.chapterId} onChange={(event) => setSessionDraft((draft) => ({ ...draft, chapterId: event.target.value }))}><option value="">General study session</option>{getExamChapters(data.exam).filter((chapter) => chapter.subject === sessionDraft.subject).map((chapter) => <option value={chapter.id} key={chapter.id}>Class {chapter.grade} · {chapter.title}</option>)}</select></label>
