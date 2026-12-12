@@ -192,6 +192,14 @@ export const DEFAULT_DATA = {
   theme: 'dark',
   pdfPages: {},
   lastBackupAt: '',
+  materialsChecklist: {},
+  reminders: [],
+  waterLogs: [],
+  preferences: {
+    focusMinutes: 25,
+    breakMinutes: 5,
+    eyeRuleEnabled: true,
+  },
 };
 
 export const getExamChapters = (exam, grade = 'all', subject = 'all') =>

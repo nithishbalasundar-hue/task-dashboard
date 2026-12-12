@@ -7,7 +7,7 @@ import {
   getTestAccuracy,
   makeStudySession,
 } from './studyData';
-import { FOCUS_DURATION_SECONDS, restoreFocusTimer } from './focusTimer';
+import { DEFAULT_BREAK_MINUTES, FOCUS_DURATION_SECONDS, getDailyMotivation, restoreFocusTimer } from './focusTimer';
 
 describe('study data helpers', () => {
   it('keeps chapter completion separate for each exam', () => {
@@ -64,14 +64,45 @@ describe('study data helpers', () => {
       running: true,
       remainingSeconds: 60,
       endsAt: 160000,
+      durationSeconds: FOCUS_DURATION_SECONDS,
+      mode: 'focus',
+      eyeBreakAt: null,
     });
     expect(restoreFocusTimer({ running: true, endsAt: 90000 }, 100000)).toEqual({
       running: false,
       remainingSeconds: 0,
       endsAt: null,
+      durationSeconds: FOCUS_DURATION_SECONDS,
+      mode: 'focus',
+      eyeBreakAt: null,
     });
     expect(restoreFocusTimer({ running: false, remainingSeconds: 42 }, 100000).remainingSeconds).toBe(42);
     expect(restoreFocusTimer(null).remainingSeconds).toBe(FOCUS_DURATION_SECONDS);
+  });
+
+  it('restores configurable focus and break modes, including a missed eye-break deadline', () => {
+    expect(restoreFocusTimer({
+      running: true,
+      endsAt: 190000,
+      durationSeconds: 3600,
+      mode: 'focus',
+      eyeBreakAt: 90000,
+    }, 100000)).toMatchObject({
+      running: true,
+      remainingSeconds: 90,
+      durationSeconds: 3600,
+      mode: 'focus',
+      eyeBreakAt: 90000,
+    });
+    expect(restoreFocusTimer({ mode: 'break' }, 100000)).toMatchObject({
+      durationSeconds: DEFAULT_BREAK_MINUTES * 60,
+      mode: 'break',
+      remainingSeconds: DEFAULT_BREAK_MINUTES * 60,
+    });
+  });
+
+  it('chooses a stable daily motivational message for the same local date', () => {
+    expect(getDailyMotivation(new Date(2026, 5, 14))).toBe(getDailyMotivation(new Date(2026, 5, 14, 23, 59)));
   });
 
   it('retains the selected exam and a positive duration on a logged session', () => {

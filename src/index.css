@@ -897,6 +897,99 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 :root[data-theme="dark"] .catalog-links small { color: #bad1c1; }
 :root[data-theme="dark"] .field-label > span { font-size: 11px; color: #9fbdab; }
 
+.home-clock-banner { display: grid; grid-template-columns: minmax(0, .9fr) minmax(260px, 1.1fr); align-items: center; gap: 24px; margin: 0 0 16px; padding: 20px 25px; border: 1px solid rgba(34, 197, 94, .36); border-radius: 16px; background: radial-gradient(ellipse at 9% 0%, rgba(32, 181, 85, .13), transparent 55%), #030604; box-shadow: 0 0 26px rgba(34, 197, 94, .07); }
+.home-clock-copy { min-width: 0; }
+.clock-eyebrow { display: flex; align-items: center; gap: 8px; color: #8bab96; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; }
+.home-clock-time { display: block; margin: 4px 0 0; color: #edfff2; font: 800 clamp(38px, 5vw, 64px)/1.1 'Manrope', sans-serif; letter-spacing: -2px; font-variant-numeric: tabular-nums; text-shadow: 0 0 26px rgba(57,232,121,.15); }
+.home-clock-date { margin-top: 5px; color: #b7cdbd; font-size: 14px; font-weight: 650; }
+.daily-motivation { display: flex; flex-direction: column; gap: 8px; padding: 14px 17px; border-left: 2px solid #39e879; border-radius: 0 10px 10px 0; background: rgba(57,232,121,.055); }
+.daily-motivation > span { color: #62dd8b; font-size: 9px; font-weight: 800; letter-spacing: 1.1px; }
+.daily-motivation strong { color: #e6f4ea; font-size: 16px; font-weight: 700; line-height: 1.5; }
+.daily-motivation small { color: #849b8a; font-size: 10px; }
+:root[data-theme="dark"] .focus-banner { border: 1px solid rgba(57,232,121,.48); background: radial-gradient(ellipse at 90% 15%, rgba(41,189,90,.18), transparent 42%), linear-gradient(115deg,#030604,#08130b 62%,#06100a); box-shadow: 0 10px 34px rgba(24,166,77,.12); }
+:root[data-theme="dark"] .focus-banner h2 span { color: #8dffad; }
+:root[data-theme="dark"] .focus-banner p,
+:root[data-theme="dark"] .timer-caption { color: #b6d0be; }
+:root[data-theme="dark"] .timer-ring { border-color: rgba(57,232,121,.62); background: rgba(57,232,121,.06); box-shadow: inset 0 0 0 6px rgba(57,232,121,.04),0 0 24px rgba(57,232,121,.08); }
+:root[data-theme="dark"] .timer-ring > div { border-color: rgba(57,232,121,.42); }
+:root[data-theme="dark"] .timer-ring span { color: #8dffad; }
+:root[data-theme="dark"] .button.light { color: #001b09; background: #75f79a; box-shadow: 0 4px 18px rgba(57,232,121,.15); }
+:root[data-theme="dark"] .button.light:hover { background: #a0ffb8; }
+:root[data-theme="dark"] .timer-reset { color: #9fffb6; }
+.timer-mode-buttons { display: flex; gap: 7px; margin: 2px 0 9px; }
+.timer-mode-button { min-height: 29px; padding: 0 10px; border: 1px solid rgba(255,255,255,.25); border-radius: 7px; color: #e2e8e4; background: rgba(0,0,0,.2); font-size: 10px; font-weight: 700; cursor: pointer; }
+.timer-mode-button:hover, .timer-mode-button.selected { border-color: #9fffb6; color: #06120a; background: #9fffb6; }
+.timer-duration-controls { display: flex; gap: 8px; margin-bottom: 10px; }
+.timer-duration-controls label { display: flex; align-items: center; gap: 6px; color: #cad7cc; font-size: 9px; }
+.timer-duration-controls label > span { display: flex; align-items: center; gap: 4px; }
+.timer-duration-controls input { width: 43px; height: 27px; padding: 2px 4px; border: 1px solid rgba(255,255,255,.25); border-radius: 6px; color: white; background: rgba(0,0,0,.22); text-align: center; font-size: 10px; }
+.eye-rule-toggle { display: flex; align-items: center; gap: 5px; margin-top: 7px; color: #a8c9b0; font-size: 9px; cursor: pointer; }
+.eye-rule-toggle input { accent-color: #39e879; }
+.dashboard-tools-grid { align-items: start; }
+.reminder-form { display: grid; grid-template-columns: minmax(130px,1fr) minmax(170px,.8fr) auto; gap: 8px; }
+.reminder-form input { min-width: 0; height: 38px; padding: 0 10px; border: 1px solid #dfe9e2; border-radius: 8px; color: #eaffef; background: #030604; font-size: 11px; }
+.reminder-form input::placeholder { color: #819587; }
+.reminder-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
+.reminder-actions small { color: #8ca392; font-size: 9px; text-align: right; }
+.reminder-list { display: grid; }
+.reminder-item { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; align-items: center; gap: 9px; padding: 10px 0; border-top: 1px solid rgba(34,197,94,.18); }
+.reminder-item > div { min-width: 0; }
+.reminder-item strong, .reminder-item small { display: block; }
+.reminder-item strong { overflow: hidden; color: #e5f4e9; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.reminder-item small { margin-top: 3px; color: #9bb09f; font-size: 9px; }
+.reminder-item.is-due strong, .reminder-item.is-due small { color: #8dffad; }
+.reminder-item.is-done { opacity: .58; }
+.reminder-item.is-done strong { text-decoration: line-through; }
+.reminder-check { width: 19px; height: 19px; display: grid; place-items: center; border: 1px solid rgba(57,232,121,.45); border-radius: 5px; color: #051209; background: transparent; }
+.reminder-item.is-done .reminder-check { background: #39e879; }
+.hydration-panel { align-self: stretch; }
+.water-icon { font-size: 23px; }
+.water-progress strong { color: #8dffad; font: 800 43px/1 'Manrope',sans-serif; }
+.water-progress span { color: #adc0b2; font-size: 12px; font-weight: 600; }
+.water-cups { display: flex; justify-content: space-between; gap: 5px; margin: 20px 0; color: #183421; font-size: 15px; }
+.water-cups .filled { color: #39e879; text-shadow: 0 0 10px rgba(57,232,121,.35); }
+.hydration-caption { display: block; margin-top: 9px; color: #829589; font-size: 9px; line-height: 1.5; }
+.topic-materials { margin: 12px 0; padding: 14px; border: 1px solid #dce9df; border-radius: 11px; background: #f7fbf8; }
+.topic-materials-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.topic-materials-heading strong { color: #495c4e; font-size: 11px; font-weight: 800; }
+.topic-materials-heading span { color: #8b9b8e; font-size: 9px; }
+.topic-material-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.topic-material-card { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 11px; border: 1px solid #dce9df; border-radius: 9px; background: #fff; }
+.topic-material-title { display: flex; align-items: flex-start; gap: 7px; color: #248148; }
+.topic-material-title strong, .topic-material-title small { display: block; }
+.topic-material-title strong { color: #304b37; font-size: 11px; font-weight: 800; }
+.topic-material-title small { margin-top: 3px; color: #7d8d80; font-size: 9px; line-height: 1.4; }
+.material-check-row { display: flex; align-items: flex-start; gap: 7px; color: #4a6651; font-size: 10px; font-weight: 650; line-height: 1.4; cursor: pointer; }
+.material-check-row input { flex: 0 0 auto; margin: 1px 0 0; accent-color: #20b653; }
+.topic-file-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.topic-file-row > button:first-child { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; color: #287b45; background: none; text-align: left; font-size: 9px; cursor: pointer; }
+.topic-file-row > button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topic-file-row > button:last-child { padding: 4px 6px; border: 1px solid #dce9df; border-radius: 5px; color: #587661; background: #f7fbf8; font-size: 8px; }
+:root[data-theme="dark"] .topic-materials,
+:root[data-theme="dark"] .topic-material-card { border-color: rgba(57,232,121,.36); background: #030604; }
+:root[data-theme="dark"] .topic-materials-heading strong,
+:root[data-theme="dark"] .topic-material-title strong { color: #e6ffec; }
+:root[data-theme="dark"] .topic-materials-heading span,
+:root[data-theme="dark"] .topic-material-title small { color: #a5bba9; }
+:root[data-theme="dark"] .topic-material-title,
+:root[data-theme="dark"] .topic-file-row > button:first-child { color: #8dffad; }
+:root[data-theme="dark"] .material-check-row { color: #d3ead9; }
+:root[data-theme="dark"] .topic-file-row > button:last-child { border-color: rgba(57,232,121,.3); color: #b4e6c1; background: #07120a; }
+.subject-completion-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; color: #53735a; font-size: 9px; font-weight: 700; cursor: pointer; }
+.subject-completion-toggle input { accent-color: #20b653; }
+:root[data-theme="dark"] .subject-completion-toggle { color: #a9e8b8; }
+
+@media (max-width: 700px) {
+  .home-clock-banner { grid-template-columns: 1fr; gap: 13px; padding: 17px; }
+  .home-clock-time { font-size: 46px; }
+  .daily-motivation { padding: 11px 13px; }
+  .daily-motivation strong { font-size: 14px; }
+  .reminder-form { grid-template-columns: 1fr; }
+  .reminder-actions { align-items: flex-start; flex-direction: column; }
+  .reminder-actions small { text-align: left; }
+  .topic-material-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 600px) {
   :root[data-theme="dark"] .welcome-row h1,
   :root[data-theme="dark"] .page-heading h1 { font-size: 26px; }

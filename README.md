@@ -1,6 +1,6 @@
 # StudyOS
 
-A responsive, local-first study workspace for CBSE Class 12 and JEE preparation. StudyOS includes independent CBSE Boards, JEE Main and JEE Advanced trackers and editable per-exam portions; chapter notes and embedded YouTube links; study-time logging and a focus timer; six-stage spaced revisions with retained cycle history; recall cards; practice-test and mistake logs; analytics; a local PDF vault; and JSON backup/restore.
+A responsive, local-first study workspace for CBSE Class 12 and JEE preparation. StudyOS includes independent CBSE Boards, JEE Main and JEE Advanced trackers and editable per-exam portions; chapter notes and embedded YouTube links; study-time logging and configurable focus/break timers; six-stage spaced revisions with retained cycle history; recall cards; practice-test and mistake logs; analytics; a chapter-level PYQ/book PDF library with completion checklists; dashboard reminders, a daily quote, live clock, and water check-ins; and JSON backup/restore.
 
 ## Run locally
 
@@ -27,8 +27,9 @@ Build and test in CI using Node.js 22 and `npm ci`; the existing GitHub Actions 
 ## Study data and privacy
 
 - Study records use browser `localStorage` under the `jee-cbse-study-os-v1` key. Exam completion, question counts, revisions, sessions, test results, and mistakes are kept separate by exam.
-- Study records remain in this browser when the site is closed and reopened. The 25-minute focus timer also saves its deadline/paused time locally, resumes with the correct remaining time, and displays the minutes left; it does not create a completed study-session record automatically.
+- Study records remain in this browser when the site is closed and reopened. Configurable focus and break timers save their deadline/paused time locally, resume with the correct remaining time, and display the minutes left; a completed timer does not create a study-session record automatically. An optional 20-20-20 eye-break prompt is part of focus sessions.
 - PDFs are stored as blobs in IndexedDB (`study-os-vault`), remain on the device, and are limited to 25 MB per file. The vault supports drag-and-drop, renaming, chapter attachment, and an in-app browser PDF viewer with a manually saved page position. Available page navigation and reading modes depend on the browser’s built-in PDF viewer. PDFs are not included in JSON backups; copy them separately.
+- PDFs can be categorized as PYQs, book/notes, or other, attached to a topic, and opened in the browser reader to work through. Topic and subject completion, reminders, water check-ins, and timer preferences are included in JSON backups. Reminders remain visible when you return; optional browser notifications fire only while the site is open, not when it has been closed.
 - Starter notes and recall cards are explicitly labeled as examples, not official or exhaustive syllabus content. Chapter notes save Markdown/LaTeX source as text; they are not rendered as rich preview.
 - YouTube links open in an embedded player when YouTube permits it, with a saved start timestamp. Playback availability, restrictions, and controls remain subject to YouTube.
 - Book discovery links open the original ReadYourFlow Class 12 catalogue and official NCERT textbook selectors. StudyOS does not scrape, embed, or re-host those external catalogue pages or book files.

@@ -54,6 +54,8 @@ export const saveVaultFile = (file, metadata = {}) =>
       name: file.name,
       title: metadata.title || file.name,
       chapterId: metadata.chapterId || '',
+      subject: metadata.subject || '',
+      materialType: ['pyq', 'book'].includes(metadata.materialType) ? metadata.materialType : 'other',
       type: file.type || 'application/pdf',
       size: file.size,
       addedAt: new Date().toISOString(),

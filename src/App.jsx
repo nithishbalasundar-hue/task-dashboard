@@ -50,7 +50,13 @@ import {
   saveVaultFile,
   updateVaultFile,
 } from './common/utils/fileVault';
-import { FOCUS_DURATION_SECONDS, restoreFocusTimer } from './data/focusTimer';
+import {
+  DEFAULT_BREAK_MINUTES,
+  DEFAULT_FOCUS_MINUTES,
+  FOCUS_DURATION_SECONDS,
+  getDailyMotivation,
+  restoreFocusTimer,
+} from './data/focusTimer';
 
 const STORAGE_KEY = 'jee-cbse-study-os-v1';
 const TIMER_STORAGE_KEY = `${STORAGE_KEY}-focus-timer`;
@@ -226,6 +232,24 @@ const normalizeData = (value) => {
       back: card.back.slice(0, 10000),
       exam: EXAMS.some((exam) => exam.id === card.exam) ? card.exam : DEFAULT_DATA.exam,
     }));
+  const materialsChecklist = Object.fromEntries(
+    Object.entries(isRecord(parsed.materialsChecklist) ? parsed.materialsChecklist : {})
+      .filter(([, value]) => isRecord(value))
+      .map(([key, value]) => [key, { pyq: Boolean(value.pyq), book: Boolean(value.book) }]),
+  );
+  const reminders = (Array.isArray(parsed.reminders) ? parsed.reminders : [])
+    .filter((reminder) => isRecord(reminder) && typeof reminder.title === 'string' && !Number.isNaN(Date.parse(reminder.dueAt)))
+    .map((reminder) => ({
+      id: String(reminder.id || Date.now()),
+      title: reminder.title.slice(0, 120),
+      dueAt: new Date(reminder.dueAt).toISOString(),
+      done: Boolean(reminder.done),
+      notified: Boolean(reminder.notified),
+    }));
+  const waterLogs = (Array.isArray(parsed.waterLogs) ? parsed.waterLogs : [])
+    .filter((log) => isRecord(log) && typeof log.date === 'string' && !Number.isNaN(Date.parse(log.date)))
+    .map((log) => ({ id: String(log.id || Date.now()), date: new Date(log.date).toISOString() }));
+  const preferences = isRecord(parsed.preferences) ? parsed.preferences : {};
   return {
     ...DEFAULT_DATA,
     ...parsed,
@@ -253,6 +277,14 @@ const normalizeData = (value) => {
       Object.entries(isRecord(parsed.pdfPages) ? parsed.pdfPages : {})
         .map(([id, page]) => [id, Math.max(1, Math.min(100000, Math.floor(Number(page) || 1)))]),
     ),
+    materialsChecklist,
+    reminders,
+    waterLogs,
+    preferences: {
+      focusMinutes: Math.min(180, Math.max(1, Math.floor(Number(preferences.focusMinutes) || DEFAULT_FOCUS_MINUTES))),
+      breakMinutes: Math.min(60, Math.max(1, Math.floor(Number(preferences.breakMinutes) || DEFAULT_BREAK_MINUTES))),
+      eyeRuleEnabled: preferences.eyeRuleEnabled !== false,
+    },
   };
 };
 
@@ -275,6 +307,10 @@ const readInitialTimer = () => {
   } catch {
     return restoreFocusTimer(null);
   }
+};
+const localDateTime = (date = new Date()) => {
+  const value = new Date(date);
+  return `${dateKey(value)}T${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
 };
 
 const dateKey = (date = new Date()) => {
@@ -314,13 +350,20 @@ function App() {
   const [timerRunning, setTimerRunning] = useState(initialTimer.running);
   const [timerSeconds, setTimerSeconds] = useState(initialTimer.remainingSeconds);
   const [timerEndsAt, setTimerEndsAt] = useState(initialTimer.endsAt);
+  const [timerMode, setTimerMode] = useState(initialTimer.mode);
+  const [timerDurationSeconds, setTimerDurationSeconds] = useState(initialTimer.durationSeconds);
+  const [eyeBreakAt, setEyeBreakAt] = useState(initialTimer.eyeBreakAt);
+  const [eyeReminderVisible, setEyeReminderVisible] = useState(false);
   const focusSubject = 'physics';
   const [vaultFiles, setVaultFiles] = useState([]);
   const [vaultError, setVaultError] = useState('');
   const [pdfViewer, setPdfViewer] = useState(null);
   const [pdfZoom, setPdfZoom] = useState(100);
   const [vaultEditId, setVaultEditId] = useState('');
+  const [vaultUploadTarget, setVaultUploadTarget] = useState({ chapterId: '', materialType: 'other' });
   const [activeLecture, setActiveLecture] = useState(null);
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [reminderDraft, setReminderDraft] = useState({ title: '', dueAt: localDateTime(new Date(Date.now() + 60 * 60 * 1000)) });
   const pdfReaderRef = useRef(null);
   const [activeCard, setActiveCard] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
@@ -354,11 +397,14 @@ function App() {
         running: timerRunning,
         endsAt: timerEndsAt,
         remainingSeconds: timerSeconds,
+        durationSeconds: timerDurationSeconds,
+        mode: timerMode,
+        eyeBreakAt,
       }));
     } catch (error) {
       setNotice(`Could not save your focus timer: ${error.message}`);
     }
-  }, [timerRunning, timerEndsAt, timerSeconds]);
+  }, [timerRunning, timerEndsAt, timerSeconds, timerDurationSeconds, timerMode, eyeBreakAt]);
 
   useEffect(() => () => {
     if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url);
@@ -372,6 +418,11 @@ function App() {
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [Boolean(pdfViewer)]);
+
+  useEffect(() => {
+    const clock = window.setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => window.clearInterval(clock);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -392,15 +443,33 @@ function App() {
     const timer = window.setInterval(() => {
       const remainingSeconds = Math.max(0, Math.ceil((timerEndsAt - Date.now()) / 1000));
       setTimerSeconds(remainingSeconds);
+      if (eyeBreakAt && Date.now() >= eyeBreakAt) {
+        setEyeBreakAt(null);
+        setEyeReminderVisible(true);
+      }
       if (remainingSeconds === 0) {
         window.clearInterval(timer);
         setTimerRunning(false);
         setTimerEndsAt(null);
-        setNotice('Focus block complete. Log your session to keep it in your study history.');
+        setEyeBreakAt(null);
+        setNotice(timerMode === 'focus'
+          ? 'Focus block complete. Take a short break, then log your study session.'
+          : 'Break complete. You can start another focus session when you are ready.');
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [timerRunning, timerEndsAt]);
+  }, [timerRunning, timerEndsAt, eyeBreakAt, timerMode]);
+
+  useEffect(() => {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const due = data.reminders.filter((reminder) => !reminder.done && !reminder.notified && Date.parse(reminder.dueAt) <= currentTime.getTime());
+    if (!due.length) return;
+    due.forEach((reminder) => new Notification('StudyOS reminder', { body: reminder.title }));
+    updateData((current) => ({
+      ...current,
+      reminders: current.reminders.map((reminder) => due.some((item) => item.id === reminder.id) ? { ...reminder, notified: true } : reminder),
+    }));
+  }, [currentTime, data.reminders]);
 
   useEffect(() => {
     const onShortcut = (event) => {
@@ -475,19 +544,96 @@ function App() {
       setTimerSeconds(remainingSeconds);
       setTimerRunning(false);
       setTimerEndsAt(null);
+      setEyeBreakAt(null);
       return;
     }
 
-    const remainingSeconds = timerSeconds || FOCUS_DURATION_SECONDS;
+    const remainingSeconds = timerSeconds || timerDurationSeconds;
     setTimerSeconds(remainingSeconds);
     setTimerEndsAt(Date.now() + remainingSeconds * 1000);
+    setEyeBreakAt(timerMode === 'focus' && data.preferences.eyeRuleEnabled ? Date.now() + 20 * 60 * 1000 : null);
+    setTimerRunning(true);
+  };
+
+  const startTimerMode = (mode) => {
+    const durationSeconds = (mode === 'break' ? data.preferences.breakMinutes : data.preferences.focusMinutes) * 60;
+    setTimerMode(mode);
+    setTimerDurationSeconds(durationSeconds);
+    setTimerSeconds(durationSeconds);
+    setTimerEndsAt(Date.now() + durationSeconds * 1000);
+    setEyeBreakAt(mode === 'focus' && data.preferences.eyeRuleEnabled ? Date.now() + 20 * 60 * 1000 : null);
     setTimerRunning(true);
   };
 
   const resetFocusTimer = () => {
     setTimerRunning(false);
     setTimerEndsAt(null);
-    setTimerSeconds(FOCUS_DURATION_SECONDS);
+    setEyeBreakAt(null);
+    const durationSeconds = (timerMode === 'break' ? data.preferences.breakMinutes : data.preferences.focusMinutes) * 60;
+    setTimerDurationSeconds(durationSeconds);
+    setTimerSeconds(durationSeconds);
+  };
+
+  const setTimerPreference = (mode, minutesValue) => {
+    const maximum = mode === 'focus' ? 180 : 60;
+    const minutes = Math.min(maximum, Math.max(1, Math.floor(Number(minutesValue) || 1)));
+    const preference = mode === 'focus' ? 'focusMinutes' : 'breakMinutes';
+    updateData((current) => ({ ...current, preferences: { ...current.preferences, [preference]: minutes } }));
+    if (!timerRunning && timerMode === mode) {
+      setTimerDurationSeconds(minutes * 60);
+      setTimerSeconds(minutes * 60);
+    }
+  };
+
+  const acknowledgeEyeBreak = () => {
+    setEyeReminderVisible(false);
+    setEyeBreakAt(timerRunning && timerMode === 'focus' && data.preferences.eyeRuleEnabled
+      ? Date.now() + 20 * 60 * 1000
+      : null);
+    showNotice('Look at something 20 feet away for 20 seconds. Your eyes deserve a reset.');
+  };
+
+  const logWater = () => {
+    updateData((current) => ({ ...current, waterLogs: [{ id: `${Date.now()}`, date: new Date().toISOString() }, ...current.waterLogs] }));
+    showNotice('Water logged. Nice job taking care of yourself.');
+  };
+
+  const addReminder = (event) => {
+    event.preventDefault();
+    const title = reminderDraft.title.trim();
+    const dueAt = new Date(reminderDraft.dueAt);
+    if (!title || Number.isNaN(dueAt.getTime())) return;
+    updateData((current) => ({
+      ...current,
+      reminders: [{ id: `${Date.now()}`, title, dueAt: dueAt.toISOString(), done: false, notified: false }, ...current.reminders],
+    }));
+    setReminderDraft({ title: '', dueAt: localDateTime(new Date(Date.now() + 60 * 60 * 1000)) });
+    showNotice('Reminder saved on this device.');
+  };
+
+  const enableNotifications = async () => {
+    if (!('Notification' in window)) {
+      showNotice('This browser does not support desktop notifications. Your reminders remain visible in StudyOS.');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    showNotice(permission === 'granted'
+      ? 'Notifications enabled while StudyOS is open.'
+      : 'Notifications were not enabled. Your reminders remain visible in StudyOS.');
+  };
+
+  const toggleMaterialChecklist = (chapterId, materialType) => {
+    const key = `${data.exam}:${chapterId}`;
+    updateData((current) => ({
+      ...current,
+      materialsChecklist: {
+        ...current.materialsChecklist,
+        [key]: {
+          ...(current.materialsChecklist[key] || {}),
+          [materialType]: !current.materialsChecklist[key]?.[materialType],
+        },
+      },
+    }));
   };
   const showNotice = (message) => {
     setNotice(message);
@@ -521,6 +667,16 @@ function App() {
       const updated = completed.includes(chapterId)
         ? completed.filter((id) => id !== chapterId)
         : [...completed, chapterId];
+      return { ...current, completed: { ...current.completed, [current.exam]: updated } };
+    });
+  };
+
+  const toggleSubjectCompletion = (chapterIds, isComplete) => {
+    updateData((current) => {
+      const completed = current.completed?.[current.exam] || [];
+      const subjectIds = new Set(chapterIds.map((chapter) => chapter.id));
+      const updated = completed.filter((id) => !subjectIds.has(id));
+      if (!isComplete) updated.push(...subjectIds);
       return { ...current, completed: { ...current.completed, [current.exam]: updated } };
     });
   };
@@ -777,6 +933,14 @@ function App() {
       if (pdfViewer) closePdfReader();
       setVaultFiles([]);
       setVaultError('');
+      setTimerRunning(false);
+      setTimerEndsAt(null);
+      setEyeBreakAt(null);
+      setTimerMode('focus');
+      setTimerDurationSeconds(FOCUS_DURATION_SECONDS);
+      setTimerSeconds(FOCUS_DURATION_SECONDS);
+      setEyeReminderVisible(false);
+      window.localStorage.removeItem(TIMER_STORAGE_KEY);
       updateData(() => DEFAULT_DATA);
       setNotice('All StudyOS records and local PDFs were cleared.');
     } catch (error) {
@@ -788,6 +952,7 @@ function App() {
     event.preventDefault?.();
     const files = Array.from(event.dataTransfer?.files || event.target.files || []);
     if (event.target instanceof HTMLInputElement) event.target.value = '';
+    const target = vaultUploadTarget;
     for (const file of files) {
       if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
         setVaultError(`${file.name} is not a PDF.`);
@@ -798,11 +963,18 @@ function App() {
         continue;
       }
       try {
-        await saveVaultFile(file, { title: file.name, chapterId: '' });
+        const chapter = getChapter(target.chapterId);
+        await saveVaultFile(file, {
+          title: file.name,
+          chapterId: target.chapterId,
+          subject: chapter?.subject || '',
+          materialType: target.materialType,
+        });
       } catch (error) {
         setVaultError(error.message);
       }
     }
+    setVaultUploadTarget({ chapterId: '', materialType: 'other' });
     try {
       setVaultFiles(await listVaultFiles());
     } catch (error) {
@@ -854,6 +1026,8 @@ function App() {
       await updateVaultFile(file.id, {
         title: String(form.get('title') || '').trim() || file.name,
         chapterId,
+        subject: getChapter(chapterId)?.subject || '',
+        materialType: String(form.get('materialType') || 'other'),
       });
       setVaultFiles(await listVaultFiles());
       setVaultEditId('');
@@ -871,6 +1045,11 @@ function App() {
     } catch (error) {
       setVaultError(error.message);
     }
+  };
+
+  const uploadChapterMaterial = (chapter, materialType) => {
+    setVaultUploadTarget({ chapterId: chapter.id, materialType });
+    pdfInput.current?.click();
   };
 
   const navTo = (destination) => {
@@ -1014,22 +1193,40 @@ function App() {
           </button>
         </div>
 
+        <section className="home-clock-banner">
+          <div className="home-clock-copy">
+            <span className="clock-eyebrow"><span className="live-dot" /> YOUR LOCAL TIME</span>
+            <time className="home-clock-time" dateTime={currentTime.toISOString()}>{new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(currentTime)}</time>
+            <div className="home-clock-date">{new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(currentTime)}</div>
+          </div>
+          <div className="daily-motivation"><span>DAILY REMINDER</span><strong>“{getDailyMotivation(currentTime)}”</strong><small>A fresh thought each day</small></div>
+        </section>
+
         <section className="focus-banner">
           <div className="focus-content">
-            <div className="banner-kicker"><span className="live-dot" /> YOUR DAILY FOCUS</div>
-            <h2>Small sessions.<br /><span>Steady progress.</span></h2>
-            <p>{todayMinutes ? `You’ve focused for ${formatMinutes(todayMinutes)} today. Keep your momentum going.` : 'A focused 25-minute block is a great place to begin.'}</p>
+            <div className="banner-kicker"><span className="live-dot" /> POMODORO FOCUS</div>
+            <h2>{timerMode === 'focus' ? <>Focus with intent.<br /><span>Rest without guilt.</span></> : <>Take a real break.<br /><span>Come back refreshed.</span></>}</h2>
+            <p>{todayMinutes ? `You’ve focused for ${formatMinutes(todayMinutes)} today. Keep your momentum going.` : 'Choose your focus length, then give one task your attention.'}</p>
+            <div className="timer-mode-buttons">
+              <button type="button" className={`timer-mode-button ${timerMode === 'focus' ? 'selected' : ''}`} onClick={() => startTimerMode('focus')}>Start focus</button>
+              <button type="button" className={`timer-mode-button ${timerMode === 'break' ? 'selected' : ''}`} onClick={() => startTimerMode('break')}>Start break</button>
+            </div>
+            <div className="timer-duration-controls">
+              <label>Focus <span><input aria-label="Focus duration in minutes" type="number" min="1" max="180" value={data.preferences.focusMinutes} onChange={(event) => setTimerPreference('focus', event.target.value)} /> min</span></label>
+              <label>Break <span><input aria-label="Break duration in minutes" type="number" min="1" max="60" value={data.preferences.breakMinutes} onChange={(event) => setTimerPreference('break', event.target.value)} /> min</span></label>
+            </div>
             <button type="button" className="button light" onClick={toggleFocusTimer}>
               {timerRunning ? <PauseIcon className="icon small" /> : <PlayIcon className="icon small" />}
-              {timerRunning ? 'Pause focus' : timerSeconds < FOCUS_DURATION_SECONDS && timerSeconds > 0 ? 'Resume focus' : 'Start a 25-min focus'}
+              {timerRunning ? 'Pause timer' : timerSeconds < timerDurationSeconds && timerSeconds > 0 ? `Resume ${timerMode}` : `Start ${data.preferences[timerMode === 'focus' ? 'focusMinutes' : 'breakMinutes']}-min ${timerMode}`}
             </button>
-            {timerSeconds < FOCUS_DURATION_SECONDS && (
+            {timerSeconds < timerDurationSeconds && (
               <button type="button" className="timer-reset" onClick={resetFocusTimer}>Reset timer</button>
             )}
           </div>
-          <div className="focus-timer" aria-label={`Focus timer ${Math.floor(timerSeconds / 60)} minutes ${timerSeconds % 60} seconds remaining`}>
-            <div className="timer-ring"><div><strong>{String(Math.floor(timerSeconds / 60)).padStart(2, '0')}:{String(timerSeconds % 60).padStart(2, '0')}</strong><span>REMAINING</span></div></div>
+          <div className="focus-timer" aria-label={`${timerMode} timer ${Math.floor(timerSeconds / 60)} minutes ${timerSeconds % 60} seconds remaining`}>
+            <div className="timer-ring"><div><strong>{String(Math.floor(timerSeconds / 60)).padStart(2, '0')}:{String(timerSeconds % 60).padStart(2, '0')}</strong><span>{timerMode.toUpperCase()} · LEFT</span></div></div>
             <span className="timer-caption">{timerSeconds === 0 ? 'Focus block complete' : `${Math.ceil(timerSeconds / 60)} min left`}</span>
+            <label className="eye-rule-toggle"><input type="checkbox" checked={data.preferences.eyeRuleEnabled} onChange={(event) => updateData((current) => ({ ...current, preferences: { ...current.preferences, eyeRuleEnabled: event.target.checked } }))} /> 20-20-20 eye break</label>
           </div>
           <div className="banner-orb orb-one" /><div className="banner-orb orb-two" />
         </section>
@@ -1075,6 +1272,35 @@ function App() {
               <div className={`checklist-row ${todaySessions.length ? 'done' : ''}`}><span className="check-circle">{todaySessions.length > 0 && <CheckIcon className="icon tiny" />}</span><div><strong>Log a study session</strong><small>{todaySessions.length ? `${todaySessions.length} session logged` : 'Track time you spend studying'}</small></div></div>
             </div>
             <button type="button" className="button subtle full-width" onClick={() => startSessionModal()}>Add to today’s log <PlusIcon className="icon tiny" /></button>
+          </section>
+        </div>
+
+        <div className="content-grid lower-grid dashboard-tools-grid">
+          <section className="panel reminder-panel">
+            <div className="panel-heading"><div><h2>Study reminders</h2><p>Saved on this device. Due reminders stay here when you return.</p></div><CalendarDaysIcon className="icon green-icon" /></div>
+            <form className="reminder-form" onSubmit={addReminder}>
+              <input aria-label="Reminder title" value={reminderDraft.title} onChange={(event) => setReminderDraft((draft) => ({ ...draft, title: event.target.value }))} placeholder="What should you remember?" maxLength="120" required />
+              <input aria-label="Reminder date and time" type="datetime-local" value={reminderDraft.dueAt} onChange={(event) => setReminderDraft((draft) => ({ ...draft, dueAt: event.target.value }))} required />
+              <button type="submit" className="button primary"><PlusIcon className="icon tiny" /> Add reminder</button>
+            </form>
+            <div className="reminder-actions"><button type="button" className="text-button" onClick={enableNotifications}>Enable browser alerts</button><small>Browser notifications only fire while this site is open.</small></div>
+            {data.reminders.length ? <div className="reminder-list">{data.reminders.slice().sort((a, b) => a.dueAt.localeCompare(b.dueAt)).map((reminder) => {
+              const isDue = !reminder.done && Date.parse(reminder.dueAt) <= currentTime.getTime();
+              return <div className={`reminder-item ${reminder.done ? 'is-done' : ''} ${isDue ? 'is-due' : ''}`} key={reminder.id}>
+                <button type="button" className="reminder-check" aria-label={`${reminder.done ? 'Reopen' : 'Complete'} reminder: ${reminder.title}`} onClick={() => updateData((current) => ({ ...current, reminders: current.reminders.map((item) => item.id === reminder.id ? { ...item, done: !item.done } : item) }))}>{reminder.done && <CheckIcon className="icon tiny" />}</button>
+                <div><strong>{reminder.title}</strong><small>{isDue ? 'Due now · ' : ''}{formatDate(reminder.dueAt, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small></div>
+                <button type="button" className="icon-button" aria-label={`Delete reminder: ${reminder.title}`} onClick={() => updateData((current) => ({ ...current, reminders: current.reminders.filter((item) => item.id !== reminder.id) }))}><TrashIcon className="icon tiny" /></button>
+              </div>;
+            })}</div> : <p className="quiet-empty">Add a reminder for a study session, PYQs, or a revision.</p>}
+          </section>
+          <section className="panel hydration-panel">
+            <div className="panel-heading"><div><h2>Water check-in</h2><p>A gentle nudge to hydrate between study blocks.</p></div><span className="water-icon" aria-hidden="true">💧</span></div>
+            <div className="water-progress"><strong>{data.waterLogs.filter((log) => dateKey(log.date) === dateKey(currentTime)).length}</strong><span> glasses logged today</span></div>
+            <div className="water-cups" aria-label={`${Math.min(8, data.waterLogs.filter((log) => dateKey(log.date) === dateKey(currentTime)).length)} of 8 glasses logged`}>
+              {Array.from({ length: 8 }, (_, index) => <span className={index < data.waterLogs.filter((log) => dateKey(log.date) === dateKey(currentTime)).length ? 'filled' : ''} key={index}>●</span>)}
+            </div>
+            <button type="button" className="button subtle full-width" onClick={logWater}><PlusIcon className="icon tiny" /> I drank a glass</button>
+            <small className="hydration-caption">A flexible reminder, not medical advice. Drink to suit your needs.</small>
           </section>
         </div>
 
@@ -1141,15 +1367,26 @@ function App() {
             const subjectPercent = subjectIncluded.length ? Math.round(subjectDone / subjectIncluded.length * 100) : 0;
             return (
               <section className="panel syllabus-subject" key={subject.id}>
+                {(() => {
+                  const materialTopics = subjectIncluded.filter((chapter) => {
+                    const checklist = data.materialsChecklist[`${data.exam}:${chapter.id}`] || {};
+                    return checklist.pyq && checklist.book;
+                  }).length;
+                  return (
                 <div className="syllabus-subject-heading">
                   <div className={`subject-symbol large-symbol ${subject.tone}`}>{subject.icon}</div>
-                  <div><h2>{subject.label}</h2><p>{subjectDone} of {subjectIncluded.length} included chapters complete</p></div>
+                  <div><h2>{subject.label}</h2><p>{subjectDone} of {subjectIncluded.length} included chapters complete · {materialTopics} topics have PYQs + book marked done</p><label className="subject-completion-toggle"><input type="checkbox" checked={subjectIncluded.length > 0 && subjectDone === subjectIncluded.length} onChange={() => toggleSubjectCompletion(subjectIncluded, subjectDone === subjectIncluded.length)} /> Mark this subject complete</label></div>
                   <div className="subject-heading-progress"><strong>{subjectPercent}%</strong><ProgressTrack value={subjectPercent} tone={subject.tone} /></div>
                 </div>
+                  );
+                })()}
                 {subjectChapters.map((chapter, index) => {
                   const included = allIncludedIds.has(chapter.id);
                   const done = included && completed.includes(chapter.id);
                   const revision = data.revisions[`${data.exam}:${chapter.id}`];
+                  const materialKey = `${data.exam}:${chapter.id}`;
+                  const materialChecklist = data.materialsChecklist[materialKey] || {};
+                  const topicMaterials = vaultFiles.filter((file) => file.chapterId === chapter.id);
                   const revisionCount = revision?.records?.filter((item) => item.date).length || 0;
                   const sourceId = data.exam === 'boards'
                     ? chapter.sourceId
@@ -1174,7 +1411,25 @@ function App() {
                           <div className="hub-heading"><div><span className="eyebrow">CHAPTER STUDY HUB</span><h3>{chapter.title}</h3></div><button type="button" className="icon-button" aria-label="Close chapter details" onClick={() => setExpandedChapter('')}><XMarkIcon className="icon small" /></button></div>
                           <div className="chapter-source-note"><strong>{source?.label || 'Planning outline'}</strong><span>{chapter.sourceStatus === 'planning-outline' ? 'Topic outline only — confirm this topic and its subtopics in the official document.' : source?.scope}</span><a href={source?.url} target="_blank" rel="noreferrer">Open source <ArrowTopRightOnSquareIcon className="icon tiny" /></a></div>
                           {included ? <button type="button" className="remove-from-portion" onClick={() => toggleSyllabusInclusion(chapter.id)}>Remove from this exam portion</button> : <button type="button" className="add-to-portion-button" onClick={() => toggleSyllabusInclusion(chapter.id)}>Add topic to this exam portion</button>}
-                          {vaultFiles.some((file) => file.chapterId === chapter.id) && <div className="chapter-pdf-list"><strong>Attached PDFs</strong>{vaultFiles.filter((file) => file.chapterId === chapter.id).map((file) => <button type="button" key={file.id} onClick={() => openPdf(file.id)}><DocumentTextIcon className="icon tiny" /> {file.title || file.name} <BookOpenIcon className="icon tiny" /></button>)}</div>}
+                          <section className="topic-materials">
+                            <div className="topic-materials-heading"><strong>Topic materials & completion</strong><span>PDFs are stored on this device</span></div>
+                            <div className="topic-material-grid">
+                              {[
+                                { type: 'pyq', label: 'PYQs', description: 'Upload and solve your past questions', icon: ChartBarIcon },
+                                { type: 'book', label: 'Book / notes', description: 'Upload and read your reference material', icon: BookOpenIcon },
+                              ].map((material) => {
+                                const files = topicMaterials.filter((file) => (file.materialType || 'other') === material.type);
+                                const MaterialIcon = material.icon;
+                                return <div className="topic-material-card" key={material.type}>
+                                  <div className="topic-material-title"><MaterialIcon className="icon small" /><div><strong>{material.label}</strong><small>{material.description}</small></div></div>
+                                  <label className="material-check-row"><input type="checkbox" checked={Boolean(materialChecklist[material.type])} onChange={() => toggleMaterialChecklist(chapter.id, material.type)} /><span>{material.type === 'pyq' ? 'I completed these PYQs' : 'I finished reading this material'}</span></label>
+                                  {files.map((file) => <div className="topic-file-row" key={file.id}><button type="button" onClick={() => openPdf(file.id)}><DocumentTextIcon className="icon tiny" /><span>{file.title || file.name}</span><BookOpenIcon className="icon tiny" /></button><button type="button" aria-label={`Edit ${file.title || file.name}`} onClick={() => setVaultEditId(file.id)}>Edit</button></div>)}
+                                  <button type="button" className="button subtle small-button" onClick={() => uploadChapterMaterial(chapter, material.type)}><DocumentArrowUpIcon className="icon tiny" /> Add {material.type === 'pyq' ? 'PYQs' : 'book / notes'}</button>
+                                </div>;
+                              })}
+                            </div>
+                            {topicMaterials.filter((file) => !['pyq', 'book'].includes(file.materialType)).length > 0 && <div className="chapter-pdf-list"><strong>Other PDFs</strong>{topicMaterials.filter((file) => !['pyq', 'book'].includes(file.materialType)).map((file) => <button type="button" key={file.id} onClick={() => openPdf(file.id)}><DocumentTextIcon className="icon tiny" /> {file.title || file.name} <BookOpenIcon className="icon tiny" /></button>)}</div>}
+                          </section>
                           <label className="field-label">Notes <span>Markdown and LaTeX source is saved as text</span><textarea rows="4" value={data.notes[chapter.id] || ''} placeholder={`Write key ideas, a formula (e.g. $F = ma$), or your own Markdown notes for ${chapter.title}…`} onChange={(event) => updateData((current) => ({ ...current, notes: { ...current.notes, [chapter.id]: event.target.value } }))} /></label>
                           <div className="bookmark-block">
                             <span className="field-label">YouTube lectures <span>Embedded playback follows YouTube’s availability and restrictions</span></span>
@@ -1328,7 +1583,7 @@ function App() {
 
   const renderResources = () => (
     <>
-      {renderPageHeading('YOUR MATERIALS', 'PDF vault', 'Private documents stored in this browser only. Your PDFs are not uploaded to a server.', <button type="button" className="button primary" onClick={() => pdfInput.current?.click()}><DocumentArrowUpIcon className="icon small" /> Add PDF</button>)}
+      {renderPageHeading('YOUR MATERIALS', 'PYQs & book library', 'Upload PDFs, attach them to a subject and topic, then open them in the reader to study offline on this device.', <button type="button" className="button primary" onClick={() => { setVaultUploadTarget({ chapterId: '', materialType: 'other' }); pdfInput.current?.click(); }}><DocumentArrowUpIcon className="icon small" /> Add PDF</button>)}
       <input ref={pdfInput} className="visually-hidden" type="file" accept="application/pdf,.pdf" multiple onChange={uploadPdf} />
       {vaultError && <div className="inline-alert" role="alert">{vaultError}<button type="button" onClick={() => setVaultError('')} aria-label="Dismiss error"><XMarkIcon className="icon tiny" /></button></div>}
       <div className="vault-info"><div className="vault-info-icon"><FolderIcon className="icon" /></div><div><strong>Stored on this device</strong><p>PDFs live in your browser’s IndexedDB vault and stay available offline after saving. Choose files or drop them into Saved documents; each file is limited to 25 MB.</p></div></div>
@@ -1341,10 +1596,11 @@ function App() {
         </div>
       </section>
       <section className="panel vault-panel" onDragOver={(event) => event.preventDefault()} onDrop={uploadPdf}>
-        <div className="panel-heading"><div><h2>Saved documents</h2><p>{vaultFiles.length} {vaultFiles.length === 1 ? 'file' : 'files'}</p></div></div>
+        <div className="panel-heading"><div><h2>Saved documents</h2><p>{vaultFiles.length} {vaultFiles.length === 1 ? 'file' : 'files'} · drag PDFs here to add</p></div></div>
         {vaultFiles.length ? <div className="vault-list">{vaultFiles.map((file) => {
           const chapter = getChapter(file.chapterId);
-          return <div className="vault-row" key={file.id}><div className="pdf-icon"><DocumentTextIcon className="icon" /></div><div className="session-info"><strong>{file.title || file.name}</strong><small>{(file.size / (1024 * 1024)).toFixed(1)} MB · {chapter ? `${getSubject(chapter.subject).label} · ${chapter.title}` : 'No chapter attached'} · Added {formatDate(file.addedAt)}</small></div><button type="button" className="button subtle small-button" onClick={() => openPdf(file.id)}>Read <BookOpenIcon className="icon tiny" /></button><button type="button" className="button subtle small-button" onClick={() => setVaultEditId(file.id)}>Edit details</button><button type="button" className="icon-button delete-button" aria-label={`Delete ${file.title || file.name}`} onClick={() => removePdf(file.id)}><TrashIcon className="icon small" /></button></div>;
+          const label = file.materialType === 'pyq' ? 'PYQs' : file.materialType === 'book' ? 'Book / notes' : 'Other PDF';
+          return <div className="vault-row" key={file.id}><div className="pdf-icon"><DocumentTextIcon className="icon" /></div><div className="session-info"><strong>{file.title || file.name}</strong><small>{label} · {(file.size / (1024 * 1024)).toFixed(1)} MB · {chapter ? `${getSubject(chapter.subject).label} · Class ${chapter.grade} · ${chapter.title}` : 'No chapter attached'} · Added {formatDate(file.addedAt)}</small></div><button type="button" className="button subtle small-button" onClick={() => openPdf(file.id)}>Read / solve <BookOpenIcon className="icon tiny" /></button><button type="button" className="button subtle small-button" onClick={() => setVaultEditId(file.id)}>Edit details</button><button type="button" className="icon-button delete-button" aria-label={`Delete ${file.title || file.name}`} onClick={() => removePdf(file.id)}><TrashIcon className="icon small" /></button></div>;
         })}</div> : <EmptyState icon={DocumentTextIcon} title="Your study library is empty" detail="Add a syllabus, your own class notes, or a PDF you have permission to store. Documents stay on this device." action="Choose a PDF" onAction={() => pdfInput.current?.click()} />}
       </section>
       <div className="privacy-note"><CheckCircleIcon className="icon small" /><span>Local-first by design. Files are not included in JSON backups; keep your PDFs separately.</span></div>
@@ -1434,6 +1690,7 @@ function App() {
         if (!file) return null;
         return <Modal title="Edit PDF details" description="Rename the local copy or attach it to a study chapter." onClose={() => setVaultEditId('')}><form className="modal-form" onSubmit={saveVaultMetadata}>
           <label className="field-label">Display name<input name="title" defaultValue={file.title || file.name} maxLength="160" /></label>
+          <label className="field-label">Material type<select name="materialType" defaultValue={file.materialType || 'other'}><option value="pyq">Previous-year questions (PYQs)</option><option value="book">Book / notes</option><option value="other">Other PDF</option></select></label>
           <label className="field-label">Chapter attachment<select name="chapterId" defaultValue={file.chapterId || ''}><option value="">No chapter</option>{CHAPTERS.map((chapter) => <option value={chapter.id} key={chapter.id}>Class {chapter.grade} · {getSubject(chapter.subject).label} · {chapter.title}</option>)}</select></label>
           <div className="modal-actions"><button type="button" className="button subtle" onClick={() => setVaultEditId('')}>Cancel</button><button type="submit" className="button primary"><CheckIcon className="icon small" /> Save details</button></div>
         </form></Modal>;
