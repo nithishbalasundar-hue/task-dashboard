@@ -585,6 +585,8 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .pdf-reader .button.subtle { border-color: #414451; background: #22252e; color: #e3e4e9; }
 .pdf-reader-frame { flex: 1; min-height: 0; background: #22252e; }
 .pdf-reader-frame iframe { width: 100%; height: 100%; border: 0; }
+.text-reader-frame { overflow: auto; padding: 28px clamp(18px,5vw,56px); background: #080d09; }
+.text-reader-frame pre { max-width: 900px; margin: 0 auto; color: #e2eee5; font: 13px/1.75 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pdf-reader-note { margin: 0; padding: 8px 14px; color: #a4a7b2; font-size: 9px; }
 
 :root[data-theme="dark"] {

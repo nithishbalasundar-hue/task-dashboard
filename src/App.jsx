@@ -45,6 +45,7 @@ import {
 import {
   clearVault,
   deleteVaultFile,
+  getVaultFileFormat,
   getVaultFile,
   listVaultFiles,
   saveVaultFile,
@@ -66,7 +67,7 @@ const PAGE_LINKS = [
   { id: 'revision', label: 'Revision centre', icon: ArrowPathIcon },
   { id: 'recall', label: 'Recall cards', icon: SparklesIcon },
   { id: 'analytics', label: 'Study analytics', icon: ChartBarIcon },
-  { id: 'resources', label: 'PDF vault', icon: FolderIcon },
+  { id: 'resources', label: 'Study library', icon: FolderIcon },
 ];
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const parseTimestamp = (value) => {
@@ -359,14 +360,14 @@ function App() {
   const focusSubject = 'physics';
   const [vaultFiles, setVaultFiles] = useState([]);
   const [vaultError, setVaultError] = useState('');
-  const [pdfViewer, setPdfViewer] = useState(null);
+  const [documentViewer, setDocumentViewer] = useState(null);
   const [pdfZoom, setPdfZoom] = useState(100);
   const [vaultEditId, setVaultEditId] = useState('');
   const [vaultUploadTarget, setVaultUploadTarget] = useState({ chapterId: '', materialType: 'other' });
   const [activeLecture, setActiveLecture] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [reminderDraft, setReminderDraft] = useState({ title: '', dueAt: localDateTime(new Date(Date.now() + 60 * 60 * 1000)) });
-  const pdfReaderRef = useRef(null);
+  const documentReaderRef = useRef(null);
   const bootTimerRef = useRef(null);
   const [activeCard, setActiveCard] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
@@ -378,7 +379,7 @@ function App() {
   });
   const [testDraft, setTestDraft] = useState({ subject: 'physics', chapterId: '' });
   const importInput = useRef(null);
-  const pdfInput = useRef(null);
+  const materialInput = useRef(null);
 
   const triggerBootAnimation = () => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -429,17 +430,17 @@ function App() {
   }, [timerRunning, timerEndsAt, timerSeconds, timerDurationSeconds, timerMode, eyeBreakAt]);
 
   useEffect(() => () => {
-    if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url);
-  }, [pdfViewer?.url]);
+    if (documentViewer?.url) URL.revokeObjectURL(documentViewer.url);
+  }, [documentViewer?.url]);
 
   useEffect(() => {
-    if (!pdfViewer) return undefined;
+    if (!documentViewer) return undefined;
     const closeOnEscape = (event) => {
-      if (event.key === 'Escape') closePdfReader();
+      if (event.key === 'Escape') closeDocumentReader();
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [Boolean(pdfViewer)]);
+  }, [documentViewer?.id]);
 
   useEffect(() => {
     const clock = window.setInterval(() => setCurrentTime(new Date()), 1000);
@@ -949,10 +950,10 @@ function App() {
   };
 
   const clearAllStudyData = async () => {
-    if (!window.confirm('Delete all StudyOS records and locally saved PDFs from this browser? This cannot be undone.')) return;
+    if (!window.confirm('Delete all StudyOS records and locally saved study files from this browser? This cannot be undone.')) return;
     try {
       await clearVault();
-      if (pdfViewer) closePdfReader();
+      if (documentViewer) closeDocumentReader();
       setVaultFiles([]);
       setVaultError('');
       setTimerRunning(false);
@@ -964,24 +965,20 @@ function App() {
       setEyeReminderVisible(false);
       window.localStorage.removeItem(TIMER_STORAGE_KEY);
       updateData(() => DEFAULT_DATA);
-      setNotice('All StudyOS records and local PDFs were cleared.');
+      setNotice('All StudyOS records and local study files were cleared.');
     } catch (error) {
-      setVaultError(`Could not clear the PDF vault; no study records were changed. ${error.message}`);
+      setVaultError(`Could not clear the study library; no study records were changed. ${error.message}`);
     }
   };
 
-  const uploadPdf = async (event) => {
+  const uploadMaterialFiles = async (event) => {
     event.preventDefault?.();
     const files = Array.from(event.dataTransfer?.files || event.target.files || []);
     if (event.target instanceof HTMLInputElement) event.target.value = '';
     const target = vaultUploadTarget;
     for (const file of files) {
-      if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-        setVaultError(`${file.name} is not a PDF.`);
-        continue;
-      }
-      if (file.size > 25 * 1024 * 1024) {
-        setVaultError(`${file.name} exceeds the 25 MB per-file limit.`);
+      if (!getVaultFileFormat(file)) {
+        setVaultError(`${file.name} is not a supported file. Add a PDF, .txt, .md, or .markdown file.`);
         continue;
       }
       try {
@@ -993,7 +990,10 @@ function App() {
           materialType: target.materialType,
         });
       } catch (error) {
-        setVaultError(error.message);
+        const detail = error?.name === 'QuotaExceededError'
+          ? 'Browser storage is full. There is no StudyOS file-size cap, but available browser/device storage still applies.'
+          : error.message;
+        setVaultError(`${file.name} could not be saved: ${detail}`);
       }
     }
     setVaultUploadTarget({ chapterId: '', materialType: 'other' });
@@ -1004,28 +1004,33 @@ function App() {
     }
   };
 
-  const openPdf = async (id) => {
+  const openSavedDocument = async (id) => {
     try {
       const entry = await getVaultFile(id);
-      if (!entry?.blob) throw new Error('This PDF is no longer available in the local vault.');
-      const url = URL.createObjectURL(entry.blob);
-      if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url);
-      setPdfZoom(100);
-      setPdfViewer({ id, url, page: data.pdfPages[id] || 1, title: entry.title || entry.name });
+      if (!entry?.blob) throw new Error('This document is no longer available in the local vault.');
+      if (documentViewer?.url) URL.revokeObjectURL(documentViewer.url);
+      const format = getVaultFileFormat(entry);
+      if (format === 'pdf') {
+        const url = URL.createObjectURL(entry.blob);
+        setPdfZoom(100);
+        setDocumentViewer({ id, url, format, page: data.pdfPages[id] || 1, title: entry.title || entry.name });
+      } else {
+        setDocumentViewer({ id, format, text: await entry.blob.text(), title: entry.title || entry.name });
+      }
     } catch (error) {
       setVaultError(error.message);
     }
   };
 
-  const closePdfReader = () => {
-    if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url);
-    setPdfViewer(null);
+  const closeDocumentReader = () => {
+    if (documentViewer?.url) URL.revokeObjectURL(documentViewer.url);
+    setDocumentViewer(null);
   };
 
-  const togglePdfFullscreen = async () => {
+  const toggleDocumentFullscreen = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else if (pdfReaderRef.current?.requestFullscreen) await pdfReaderRef.current.requestFullscreen();
+      else if (documentReaderRef.current?.requestFullscreen) await documentReaderRef.current.requestFullscreen();
     } catch (error) {
       setVaultError(`Could not enter full screen: ${error.message}`);
     }
@@ -1033,9 +1038,9 @@ function App() {
 
   const updatePdfPage = (pageValue) => {
     const page = Math.max(1, Math.min(100000, Math.floor(Number(pageValue) || 1)));
-    if (!pdfViewer) return;
-    setPdfViewer((current) => current ? { ...current, page } : current);
-    updateData((current) => ({ ...current, pdfPages: { ...current.pdfPages, [pdfViewer.id]: page } }));
+    if (documentViewer?.format !== 'pdf') return;
+    setDocumentViewer((current) => current ? { ...current, page } : current);
+    updateData((current) => ({ ...current, pdfPages: { ...current.pdfPages, [documentViewer.id]: page } }));
   };
 
   const saveVaultMetadata = async (event) => {
@@ -1059,9 +1064,9 @@ function App() {
     }
   };
 
-  const removePdf = async (id) => {
+  const removeVaultFile = async (id) => {
     try {
-      if (pdfViewer?.id === id) closePdfReader();
+      if (documentViewer?.id === id) closeDocumentReader();
       await deleteVaultFile(id);
       setVaultFiles(await listVaultFiles());
     } catch (error) {
@@ -1071,7 +1076,7 @@ function App() {
 
   const uploadChapterMaterial = (chapter, materialType) => {
     setVaultUploadTarget({ chapterId: chapter.id, materialType });
-    pdfInput.current?.click();
+    materialInput.current?.click();
   };
 
   const navTo = (destination) => {
@@ -1435,7 +1440,7 @@ function App() {
                           <div className="chapter-source-note"><strong>{source?.label || 'Planning outline'}</strong><span>{chapter.sourceStatus === 'planning-outline' ? 'Topic outline only — confirm this topic and its subtopics in the official document.' : source?.scope}</span><a href={source?.url} target="_blank" rel="noreferrer">Open source <ArrowTopRightOnSquareIcon className="icon tiny" /></a></div>
                           {included ? <button type="button" className="remove-from-portion" onClick={() => toggleSyllabusInclusion(chapter.id)}>Remove from this exam portion</button> : <button type="button" className="add-to-portion-button" onClick={() => toggleSyllabusInclusion(chapter.id)}>Add topic to this exam portion</button>}
                           <section className="topic-materials">
-                            <div className="topic-materials-heading"><strong>Topic materials & completion</strong><span>PDFs are stored on this device</span></div>
+                            <div className="topic-materials-heading"><strong>Topic materials & completion</strong><span>Files stay on this device</span></div>
                             <div className="topic-material-grid">
                               {[
                                 { type: 'pyq', label: 'PYQs', description: 'Upload and solve your past questions', icon: ChartBarIcon },
@@ -1446,12 +1451,12 @@ function App() {
                                 return <div className="topic-material-card" key={material.type}>
                                   <div className="topic-material-title"><MaterialIcon className="icon small" /><div><strong>{material.label}</strong><small>{material.description}</small></div></div>
                                   <label className="material-check-row"><input type="checkbox" checked={Boolean(materialChecklist[material.type])} onChange={() => toggleMaterialChecklist(chapter.id, material.type)} /><span>{material.type === 'pyq' ? 'I completed these PYQs' : 'I finished reading this material'}</span></label>
-                                  {files.map((file) => <div className="topic-file-row" key={file.id}><button type="button" onClick={() => openPdf(file.id)}><DocumentTextIcon className="icon tiny" /><span>{file.title || file.name}</span><BookOpenIcon className="icon tiny" /></button><button type="button" aria-label={`Edit ${file.title || file.name}`} onClick={() => setVaultEditId(file.id)}>Edit</button></div>)}
+                                  {files.map((file) => <div className="topic-file-row" key={file.id}><button type="button" onClick={() => openSavedDocument(file.id)}><DocumentTextIcon className="icon tiny" /><span>{file.title || file.name}</span><BookOpenIcon className="icon tiny" /></button><button type="button" aria-label={`Edit ${file.title || file.name}`} onClick={() => setVaultEditId(file.id)}>Edit</button></div>)}
                                   <button type="button" className="button subtle small-button" onClick={() => uploadChapterMaterial(chapter, material.type)}><DocumentArrowUpIcon className="icon tiny" /> Add {material.type === 'pyq' ? 'PYQs' : 'book / notes'}</button>
                                 </div>;
                               })}
                             </div>
-                            {topicMaterials.filter((file) => !['pyq', 'book'].includes(file.materialType)).length > 0 && <div className="chapter-pdf-list"><strong>Other PDFs</strong>{topicMaterials.filter((file) => !['pyq', 'book'].includes(file.materialType)).map((file) => <button type="button" key={file.id} onClick={() => openPdf(file.id)}><DocumentTextIcon className="icon tiny" /> {file.title || file.name} <BookOpenIcon className="icon tiny" /></button>)}</div>}
+                            {topicMaterials.filter((file) => !['pyq', 'book'].includes(file.materialType)).length > 0 && <div className="chapter-pdf-list"><strong>Other files</strong>{topicMaterials.filter((file) => !['pyq', 'book'].includes(file.materialType)).map((file) => <button type="button" key={file.id} onClick={() => openSavedDocument(file.id)}><DocumentTextIcon className="icon tiny" /> {file.title || file.name} <BookOpenIcon className="icon tiny" /></button>)}</div>}
                           </section>
                           <label className="field-label">Notes <span>Markdown and LaTeX source is saved as text</span><textarea rows="4" value={data.notes[chapter.id] || ''} placeholder={`Write key ideas, a formula (e.g. $F = ma$), or your own Markdown notes for ${chapter.title}…`} onChange={(event) => updateData((current) => ({ ...current, notes: { ...current.notes, [chapter.id]: event.target.value } }))} /></label>
                           <div className="bookmark-block">
@@ -1606,10 +1611,10 @@ function App() {
 
   const renderResources = () => (
     <>
-      {renderPageHeading('YOUR MATERIALS', 'PYQs & book library', 'Upload PDFs, attach them to a subject and topic, then open them in the reader to study offline on this device.', <button type="button" className="button primary" onClick={() => { setVaultUploadTarget({ chapterId: '', materialType: 'other' }); pdfInput.current?.click(); }}><DocumentArrowUpIcon className="icon small" /> Add PDF</button>)}
-      <input ref={pdfInput} className="visually-hidden" type="file" accept="application/pdf,.pdf" multiple onChange={uploadPdf} />
+      {renderPageHeading('YOUR MATERIALS', 'PYQs, books & notes', 'Add files already saved on your device. Read PDFs and text/Markdown notes here, or attach them to a subject and topic.', <button type="button" className="button primary" onClick={() => { setVaultUploadTarget({ chapterId: '', materialType: 'other' }); materialInput.current?.click(); }}><DocumentArrowUpIcon className="icon small" /> Add materials</button>)}
+      <input ref={materialInput} className="visually-hidden" type="file" accept="application/pdf,.pdf,text/plain,text/markdown,.txt,.md,.markdown" multiple onChange={uploadMaterialFiles} />
       {vaultError && <div className="inline-alert" role="alert">{vaultError}<button type="button" onClick={() => setVaultError('')} aria-label="Dismiss error"><XMarkIcon className="icon tiny" /></button></div>}
-      <div className="vault-info"><div className="vault-info-icon"><FolderIcon className="icon" /></div><div><strong>Stored on this device</strong><p>PDFs live in your browser’s IndexedDB vault and stay available offline after saving. Choose files or drop them into Saved documents; each file is limited to 25 MB.</p></div></div>
+      <div className="vault-info"><div className="vault-info-icon"><FolderIcon className="icon" /></div><div><strong>Stored on this device</strong><p>Import existing PDF books/questions or .txt/.md notes from your device. StudyOS has no per-file size cap; actual storage is still limited by free browser/device space. Choose files or drop them into Saved documents.</p></div></div>
       <section className="panel book-catalog-panel">
         <div className="panel-heading"><div><h2>Book discovery</h2><p>Open each original source directly. No external books are copied or re-hosted here.</p></div><BookOpenIcon className="icon violet-icon" /></div>
         <div className="catalog-links">
@@ -1618,15 +1623,16 @@ function App() {
           <a href="https://ncert.nic.in/textbook.php?class=XII&ln=en" target="_blank" rel="noreferrer"><span><strong>CBSE Class XII reading list</strong><small>Check the current rationalised edition</small></span><ArrowTopRightOnSquareIcon className="icon small" /></a>
         </div>
       </section>
-      <section className="panel vault-panel" onDragOver={(event) => event.preventDefault()} onDrop={uploadPdf}>
-        <div className="panel-heading"><div><h2>Saved documents</h2><p>{vaultFiles.length} {vaultFiles.length === 1 ? 'file' : 'files'} · drag PDFs here to add</p></div></div>
+      <section className="panel vault-panel" onDragOver={(event) => event.preventDefault()} onDrop={uploadMaterialFiles}>
+        <div className="panel-heading"><div><h2>Saved documents</h2><p>{vaultFiles.length} {vaultFiles.length === 1 ? 'file' : 'files'} · drag supported files here to add</p></div></div>
         {vaultFiles.length ? <div className="vault-list">{vaultFiles.map((file) => {
           const chapter = getChapter(file.chapterId);
-          const label = file.materialType === 'pyq' ? 'PYQs' : file.materialType === 'book' ? 'Book / notes' : 'Other PDF';
-          return <div className="vault-row" key={file.id}><div className="pdf-icon"><DocumentTextIcon className="icon" /></div><div className="session-info"><strong>{file.title || file.name}</strong><small>{label} · {(file.size / (1024 * 1024)).toFixed(1)} MB · {chapter ? `${getSubject(chapter.subject).label} · Class ${chapter.grade} · ${chapter.title}` : 'No chapter attached'} · Added {formatDate(file.addedAt)}</small></div><button type="button" className="button subtle small-button" onClick={() => openPdf(file.id)}>Read / solve <BookOpenIcon className="icon tiny" /></button><button type="button" className="button subtle small-button" onClick={() => setVaultEditId(file.id)}>Edit details</button><button type="button" className="icon-button delete-button" aria-label={`Delete ${file.title || file.name}`} onClick={() => removePdf(file.id)}><TrashIcon className="icon small" /></button></div>;
-        })}</div> : <EmptyState icon={DocumentTextIcon} title="Your study library is empty" detail="Add a syllabus, your own class notes, or a PDF you have permission to store. Documents stay on this device." action="Choose a PDF" onAction={() => pdfInput.current?.click()} />}
+          const label = file.materialType === 'pyq' ? 'PYQs' : file.materialType === 'book' ? 'Book / notes' : 'Other file';
+          const format = getVaultFileFormat(file) === 'pdf' ? 'PDF' : 'Text note';
+          return <div className="vault-row" key={file.id}><div className="pdf-icon"><DocumentTextIcon className="icon" /></div><div className="session-info"><strong>{file.title || file.name}</strong><small>{label} · {format} · {(file.size / (1024 * 1024)).toFixed(1)} MB · {chapter ? `${getSubject(chapter.subject).label} · Class ${chapter.grade} · ${chapter.title}` : 'No chapter attached'} · Added {formatDate(file.addedAt)}</small></div><button type="button" className="button subtle small-button" onClick={() => openSavedDocument(file.id)}>Read / solve <BookOpenIcon className="icon tiny" /></button><button type="button" className="button subtle small-button" onClick={() => setVaultEditId(file.id)}>Edit details</button><button type="button" className="icon-button delete-button" aria-label={`Delete ${file.title || file.name}`} onClick={() => removeVaultFile(file.id)}><TrashIcon className="icon small" /></button></div>;
+        })}</div> : <EmptyState icon={DocumentTextIcon} title="Your study library is empty" detail="Import your own PDF books, PYQs, or text/Markdown notes. Documents stay on this device." action="Choose files" onAction={() => materialInput.current?.click()} />}
       </section>
-      <div className="privacy-note"><CheckCircleIcon className="icon small" /><span>Local-first by design. Files are not included in JSON backups; keep your PDFs separately.</span></div>
+      <div className="privacy-note"><CheckCircleIcon className="icon small" /><span>Local-first by design. Imported files are not included in JSON backups; keep a separate copy of your books and notes.</span></div>
     </>
   );
 
@@ -1648,7 +1654,7 @@ function App() {
         <div className="settings-section-head"><div className="settings-section-icon blue"><ArrowDownTrayIcon className="icon" /></div><div><h2>Backup & restore</h2><p>Export your study records to a JSON file or restore a previous backup.</p></div></div>
         <div className="backup-actions"><button type="button" className="button primary" onClick={exportBackup}><ArrowDownTrayIcon className="icon small" /> Download backup</button><button type="button" className="button subtle" onClick={() => importInput.current?.click()}><DocumentArrowUpIcon className="icon small" /> Restore backup</button><input ref={importInput} className="visually-hidden" type="file" accept="application/json,.json" onChange={importBackup} /></div>
         <p className="settings-helper">{data.lastBackupAt ? `Last backup: ${formatDate(data.lastBackupAt, { year: 'numeric', month: 'short', day: 'numeric' })}. Consider exporting again after a month of new study records.` : 'No backup recorded yet. Export a JSON copy to protect your study records.'}</p>
-        <p className="settings-helper">Backups include notes, progress, sessions, test results, mistakes and recall cards. PDF files are stored separately in this browser and are not part of the backup.</p>
+        <p className="settings-helper">Backups include notes, progress, sessions, test results, mistakes and recall cards. Imported files are stored separately in this browser and are not part of the backup.</p>
       </section>
       <section className="panel settings-panel">
         <div className="settings-section-head"><div className="settings-section-icon orange"><AcademicCapIcon className="icon" /></div><div><h2>Official curriculum references</h2><p>Use the relevant year’s official notice to check syllabus inclusion and updates.</p></div></div>
@@ -1657,10 +1663,10 @@ function App() {
       </section>
       <section className="panel settings-panel about-panel">
         <div className="settings-section-head"><div className="settings-section-icon green"><CheckCircleIcon className="icon" /></div><div><h2>Local-first privacy</h2><p>No account, analytics, or server sync is used by this app.</p></div></div>
-        <p className="settings-helper">Progress and study records are kept in this browser’s local storage. PDFs are kept in IndexedDB. Clearing browser data removes them, so use JSON backups for records and keep a separate copy of your documents. Offline app-shell caching is enabled for installed/previously visited builds.</p>
+        <p className="settings-helper">Progress and study records are kept in this browser’s local storage. Imported files are kept in IndexedDB. Clearing browser data removes them, so use JSON backups for records and keep a separate copy of your documents. Offline app-shell caching is enabled for installed/previously visited builds.</p>
       </section>
       <section className="panel settings-panel danger-panel">
-        <div className="settings-section-head"><div className="settings-section-icon orange"><TrashIcon className="icon" /></div><div><h2>Clear all local data</h2><p>Permanently remove StudyOS records and PDFs saved by this browser.</p></div></div>
+        <div className="settings-section-head"><div className="settings-section-icon orange"><TrashIcon className="icon" /></div><div><h2>Clear all local data</h2><p>Permanently remove StudyOS records and files saved by this browser.</p></div></div>
         <button type="button" className="button danger-button" onClick={clearAllStudyData}>Clear all data</button>
       </section>
     </>
@@ -1720,24 +1726,28 @@ function App() {
       {vaultEditId && (() => {
         const file = vaultFiles.find((item) => item.id === vaultEditId);
         if (!file) return null;
-        return <Modal title="Edit PDF details" description="Rename the local copy or attach it to a study chapter." onClose={() => setVaultEditId('')}><form className="modal-form" onSubmit={saveVaultMetadata}>
+        return <Modal title="Edit document details" description="Rename the local copy or attach it to a study chapter." onClose={() => setVaultEditId('')}><form className="modal-form" onSubmit={saveVaultMetadata}>
           <label className="field-label">Display name<input name="title" defaultValue={file.title || file.name} maxLength="160" /></label>
-          <label className="field-label">Material type<select name="materialType" defaultValue={file.materialType || 'other'}><option value="pyq">Previous-year questions (PYQs)</option><option value="book">Book / notes</option><option value="other">Other PDF</option></select></label>
+          <label className="field-label">Material type<select name="materialType" defaultValue={file.materialType || 'other'}><option value="pyq">Previous-year questions (PYQs)</option><option value="book">Book / notes</option><option value="other">Other file</option></select></label>
           <label className="field-label">Chapter attachment<select name="chapterId" defaultValue={file.chapterId || ''}><option value="">No chapter</option>{CHAPTERS.map((chapter) => <option value={chapter.id} key={chapter.id}>Class {chapter.grade} · {getSubject(chapter.subject).label} · {chapter.title}</option>)}</select></label>
           <div className="modal-actions"><button type="button" className="button subtle" onClick={() => setVaultEditId('')}>Cancel</button><button type="submit" className="button primary"><CheckIcon className="icon small" /> Save details</button></div>
         </form></Modal>;
       })()}
-      {pdfViewer && <div className="pdf-reader-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && closePdfReader()}><section ref={pdfReaderRef} className="pdf-reader" role="dialog" aria-modal="true" aria-label={`PDF reader: ${pdfViewer.title}`}>
-        <header className="pdf-reader-toolbar"><div className="pdf-reader-title"><DocumentTextIcon className="icon" /><strong>{pdfViewer.title}</strong></div><div className="pdf-reader-controls">
-          <label>Page <input type="number" min="1" value={pdfViewer.page} onChange={(event) => updatePdfPage(event.target.value)} aria-label="PDF page number" /></label>
-          <button type="button" className="icon-button" aria-label="Zoom out" onClick={() => setPdfZoom((zoom) => Math.max(50, zoom - 10))}>−</button><span>{pdfZoom}%</span><button type="button" className="icon-button" aria-label="Zoom in" onClick={() => setPdfZoom((zoom) => Math.min(200, zoom + 10))}>+</button>
-          <button type="button" className="icon-button" aria-label="Previous PDF page" onClick={() => updatePdfPage(pdfViewer.page - 1)}><ArrowLeftIcon className="icon small" /></button>
-          <button type="button" className="icon-button" aria-label="Next PDF page" onClick={() => updatePdfPage(pdfViewer.page + 1)}><ArrowRightIcon className="icon small" /></button>
-          <button type="button" className="button subtle small-button" onClick={togglePdfFullscreen}>Full screen</button>
-          <button type="button" className="icon-button" aria-label="Close PDF reader" onClick={closePdfReader}><XMarkIcon className="icon" /></button>
+      {documentViewer && <div className="pdf-reader-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && closeDocumentReader()}><section ref={documentReaderRef} className="pdf-reader" role="dialog" aria-modal="true" aria-label={`${documentViewer.format === 'pdf' ? 'PDF' : 'Text note'} reader: ${documentViewer.title}`}>
+        <header className="pdf-reader-toolbar"><div className="pdf-reader-title"><DocumentTextIcon className="icon" /><strong>{documentViewer.title}</strong></div><div className="pdf-reader-controls">
+          {documentViewer.format === 'pdf' ? <>
+            <label>Page <input type="number" min="1" value={documentViewer.page} onChange={(event) => updatePdfPage(event.target.value)} aria-label="PDF page number" /></label>
+            <button type="button" className="icon-button" aria-label="Zoom out" onClick={() => setPdfZoom((zoom) => Math.max(50, zoom - 10))}>−</button><span>{pdfZoom}%</span><button type="button" className="icon-button" aria-label="Zoom in" onClick={() => setPdfZoom((zoom) => Math.min(200, zoom + 10))}>+</button>
+            <button type="button" className="icon-button" aria-label="Previous PDF page" onClick={() => updatePdfPage(documentViewer.page - 1)}><ArrowLeftIcon className="icon small" /></button>
+            <button type="button" className="icon-button" aria-label="Next PDF page" onClick={() => updatePdfPage(documentViewer.page + 1)}><ArrowRightIcon className="icon small" /></button>
+          </> : <span>Text / Markdown note</span>}
+          <button type="button" className="button subtle small-button" onClick={toggleDocumentFullscreen}>Full screen</button>
+          <button type="button" className="icon-button" aria-label={`Close ${documentViewer.format === 'pdf' ? 'PDF' : 'text note'} reader`} onClick={closeDocumentReader}><XMarkIcon className="icon" /></button>
         </div></header>
-        <div className="pdf-reader-frame"><iframe key={`${pdfViewer.id}-${pdfViewer.page}-${pdfZoom}`} src={`${pdfViewer.url}#page=${pdfViewer.page}&zoom=${pdfZoom}&toolbar=1&navpanes=0`} title={`PDF reader: ${pdfViewer.title}`} /></div>
-        <p className="pdf-reader-note">Reading position saved locally as page {pdfViewer.page}. Browser PDF controls determine available navigation and reading modes.</p>
+        {documentViewer.format === 'pdf'
+          ? <div className="pdf-reader-frame"><iframe key={`${documentViewer.id}-${documentViewer.page}-${pdfZoom}`} src={`${documentViewer.url}#page=${documentViewer.page}&zoom=${pdfZoom}&toolbar=1&navpanes=0`} title={`PDF reader: ${documentViewer.title}`} /></div>
+          : <div className="pdf-reader-frame text-reader-frame"><pre>{documentViewer.text}</pre></div>}
+        <p className="pdf-reader-note">{documentViewer.format === 'pdf' ? `Reading position saved locally as page ${documentViewer.page}. Browser PDF controls determine available navigation and reading modes.` : 'Text and Markdown contents are shown as plain text.'}</p>
       </section></div>}
     </div>
   );

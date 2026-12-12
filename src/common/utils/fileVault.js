@@ -1,6 +1,15 @@
 const DATABASE_NAME = 'study-os-vault';
 const STORE_NAME = 'documents';
 
+export const getVaultFileFormat = (file) => {
+  const name = String(file?.name || '').toLowerCase();
+  const type = String(file?.type || '').toLowerCase();
+  if (name.endsWith('.pdf') || type === 'application/pdf') return 'pdf';
+  if (/\.(txt|md|markdown)$/.test(name)) return 'text';
+  if (['text/plain', 'text/markdown'].includes(type)) return 'text';
+  return '';
+};
+
 const openVault = () =>
   new Promise((resolve, reject) => {
     if (!('indexedDB' in window)) {
@@ -25,6 +34,8 @@ const transact = async (mode, operation) => {
     const transaction = database.transaction(STORE_NAME, mode);
     const store = transaction.objectStore(STORE_NAME);
     let result;
+    const getTransactionError = () =>
+      transaction.error || result?.error || new Error('Document vault operation failed.');
     try {
       result = operation(store);
     } catch (error) {
@@ -38,11 +49,11 @@ const transact = async (mode, operation) => {
     };
     transaction.onerror = () => {
       database.close();
-      reject(transaction.error || new Error('Document vault operation failed.'));
+      reject(getTransactionError());
     };
     transaction.onabort = () => {
       database.close();
-      reject(transaction.error || new Error('Document vault operation was cancelled.'));
+      reject(getTransactionError());
     };
   });
 };
@@ -56,7 +67,7 @@ export const saveVaultFile = (file, metadata = {}) =>
       chapterId: metadata.chapterId || '',
       subject: metadata.subject || '',
       materialType: ['pyq', 'book'].includes(metadata.materialType) ? metadata.materialType : 'other',
-      type: file.type || 'application/pdf',
+      type: file.type || (getVaultFileFormat(file) === 'pdf' ? 'application/pdf' : 'text/plain'),
       size: file.size,
       addedAt: new Date().toISOString(),
       blob: file,
