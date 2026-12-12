@@ -1,105 +1,56 @@
-# Task Dashboard
+# StudyOS
 
-A task management application that allows users to create, organize, and filter tasks using a modern, responsive UI built with React.
+A responsive, local-first study workspace for CBSE Class 12 and JEE preparation. StudyOS includes independent CBSE Boards, JEE Main and JEE Advanced trackers and editable per-exam portions; chapter notes and embedded YouTube links; study-time logging and a focus timer; six-stage spaced revisions with retained cycle history; recall cards; practice-test and mistake logs; analytics; a local PDF vault; and JSON backup/restore.
 
-> **Note:** This application is intended for demonstration purposes only and is not meant for production use.
+## Run locally
 
-## Features
+**Requirements:** Node.js 18 or newer and npm.
 
-- **Task Management**: Create, complete, and delete tasks
-- **Task Tags**: Organize tasks with customizable tags
-- **Task Lists**: Create multiple lists with custom filters
-- **List Filters**: Filter tasks by tags or completion status
-- **Animations**: Smooth transitions and animations using Framer Motion
-- **Responsive Design**: Works on desktop and mobile devices
+```bash
+npm install
+npm start
+```
 
-## Technology Stack
+Open [http://localhost:3000](http://localhost:3000). No environment variables, account, API key, or backend are required.
 
-- **React**: Modern React with functional components and hooks
-- **Tailwind CSS**: Utility-first CSS framework for styling
-- **Framer Motion**: Animation library for React
-- **Vite**: Fast, modern build tool and development server
-- **Vitest**: Testing framework compatible with Vite
+## Commands
 
-## Getting Started
+| Command | Purpose |
+| --- | --- |
+| `npm start` | Start the Vite development server |
+| `npm run build` | Create the production app in `dist/` |
+| `npm run preview` | Preview the production build locally |
+| `npm test` | Run the Vitest suite |
 
-### Prerequisites
+Build and test in CI using Node.js 22 and `npm ci`; the existing GitHub Actions workflows remain unchanged.
 
-- Node.js (v18+)
-- npm (v10+)
+## Study data and privacy
 
-### Installation
+- Study records use browser `localStorage` under the `jee-cbse-study-os-v1` key. Exam completion, question counts, revisions, sessions, test results, and mistakes are kept separate by exam.
+- Study records remain in this browser when the site is closed and reopened. The 25-minute focus timer also saves its deadline/paused time locally, resumes with the correct remaining time, and displays the minutes left; it does not create a completed study-session record automatically.
+- PDFs are stored as blobs in IndexedDB (`study-os-vault`), remain on the device, and are limited to 25 MB per file. The vault supports drag-and-drop, renaming, chapter attachment, and an in-app browser PDF viewer with a manually saved page position. Available page navigation and reading modes depend on the browser’s built-in PDF viewer. PDFs are not included in JSON backups; copy them separately.
+- Starter notes and recall cards are explicitly labeled as examples, not official or exhaustive syllabus content. Chapter notes save Markdown/LaTeX source as text; they are not rendered as rich preview.
+- YouTube links open in an embedded player when YouTube permits it, with a saved start timestamp. Playback availability, restrictions, and controls remain subject to YouTube.
+- Book discovery links open the original ReadYourFlow Class 12 catalogue and official NCERT textbook selectors. StudyOS does not scrape, embed, or re-host those external catalogue pages or book files.
+- **Settings → Download backup** exports the current study records as JSON. **Restore backup** replaces current records after confirmation. Keep backups private because they contain personal study notes.
+- Clearing site data, using a different browser/profile/device, or private browsing can remove or isolate local records. The app does not sync data.
+- In production, the service worker caches the app shell and same-origin assets after they have been visited. User data is stored locally independently of the cache. Development mode does not register the service worker.
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/yourusername/task-dashboard.git
-   cd task-dashboard
-   ```
+## Curriculum accuracy and versioning
 
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
+The chapter list is an **editable planning checklist**, not a complete or verified representation of any current official syllabus. It contains broad Class 11/12 PCM topics, an IP unit outline, and a CBSE English Core checklist; individual topics may be included, deleted, renamed, or structured differently by exam and academic year. Do not infer topic weightages from it.
 
-3. Start the development server:
-   ```bash
-   npm start
-   ```
+Open **Settings → Official curriculum references** to reach the official CBSE 2026–27 curriculum, the CBSE Physics subject curriculum, the NCERT Class XII textbook selector, and the published JEE Main and JEE Advanced 2026 references. These JEE links are specifically for 2026 and are **not represented as 2027 syllabus confirmation**. Check NTA and JEE Advanced notices for the target exam year when they are published, and reconcile your personal checklist with the applicable official documents.
 
-4. Open [http://localhost:3000](http://localhost:3000) to view the app
+## Implementation notes
 
-### Available Scripts
+- React 19 and Vite provide the single-page application.
+- Tailwind CSS is available in the existing project setup; the StudyOS interface uses a small set of custom responsive styles.
+- `src/data/studyData.js` holds the editable subject/chapter planning data and source links.
+- `src/common/utils/fileVault.js` contains the small IndexedDB file-vault adapter.
+- `src/App.jsx` contains local state management and the study workflows; unrelated task-dashboard components and repository workflows are retained.
+- No copyrighted textbooks or notes are bundled, scraped, or re-hosted. Users add their own links and files.
 
-- `npm start` - Start the development server
-- `npm start:hydrated` - Start the development server with data hydration enabled
-- `npm run build` - Build for production
-- `npm run build:hydrated` - Build for production with data hydration enabled
-- `npm run build:clean` - Build for production with data hydration explicitly disabled
-- `npm run preview` - Preview the production build locally
-- `npm run preview:hydrated` - Preview the production build with data hydration enabled
-- `npm test` - Run tests with Vitest
+## Deployment
 
-### Data Hydration
-
-The application supports pre-populating the app with sample data through an optional hydration process:
-
-- Sample data is defined in `src/data/initialData.json`
-- Hydration can be enabled/disabled using the `VITE_ENABLE_DATA_HYDRATION` environment variable
-- Use the convenience scripts for development with hydration:
-  - `npm run start:hydrated` - Development with sample data
-  - `npm run build:hydrated` - Production build with sample data
-  - `npm run build:clean` - Production build without sample data
-- GitHub Actions deployment automatically enables hydration for the production build
-
-## Architecture
-
-### State Management
-
-The application uses React Context for state management:
-
-- **TaskContext**: Manages tasks state and operations (add, toggle, delete)
-- **TagContext**: Manages tags and their relationships with tasks
-- **ListContext**: Manages task lists and filtering logic
-
-### UI Components
-
-The application features several key components:
-- **TaskList**: Renders a list of tasks
-- **TaskItem**: Renders an individual task
-- **TaskBoard**: Manages multiple task lists
-- **TagManager**: Interface for creating and managing tags
-- **GlobalTaskForm**: Form for creating new tasks
-- **ListAddTask**: Form for adding tasks to specific lists
-- **TaskListConfig**: Interface for configuring task lists
-
-## Contributing
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add some amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Run `npm run build` and serve the generated `dist/` directory over HTTPS (required for service workers outside localhost). The existing GitHub Pages deployment workflow is preserved. Ensure the configured Vite base path matches the Pages URL when deploying under a repository subpath.
